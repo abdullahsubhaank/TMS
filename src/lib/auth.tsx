@@ -1,0 +1,79 @@
+import { createContext, useContext, useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import type { Session, User } from '@supabase/supabase-js'
+import { isSupabaseConfigured, supabase } from './supabase'
+
+interface AuthContextValue {
+  user: User | null
+  session: Session | null
+  loading: boolean
+  isConfigured: boolean
+  signIn: (email: string, password: string) => Promise<{ error?: string }>
+  signUp: (email: string, password: string, displayName: string) => Promise<{ error?: string; needsConfirmation?: boolean }>
+  signOut: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<Session | null>(null)
+  const [loading, setLoading] = useState(isSupabaseConfigured)
+
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false)
+      return
+    }
+
+    let active = true
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return
+      setSession(data.session)
+      setLoading(false)
+    })
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      setLoading(false)
+    })
+
+    return () => {
+      active = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  const value = useMemo<AuthContextValue>(() => ({
+    user: session?.user ?? null,
+    session,
+    loading,
+    isConfigured: isSupabaseConfigured,
+    async signIn(email, password) {
+      if (!supabase) return {}
+      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      return error ? { error: error.message } : {}
+    },
+    async signUp(email, password, displayName) {
+      if (!supabase) return {}
+      const { data, error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { data: { full_name: displayName } },
+      })
+      if (error) return { error: error.message }
+      return { needsConfirmation: !data.session }
+    },
+    async signOut() {
+      if (supabase) await supabase.auth.signOut()
+      setSession(null)
+    },
+  }), [loading, session])
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext)
+  if (!context) throw new Error('useAuth must be used within AuthProvider')
+  return context
+}

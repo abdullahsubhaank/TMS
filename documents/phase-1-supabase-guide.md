@@ -1,6 +1,6 @@
 # TaskFlow Phase 1 — Supabase setup
 
-The migration in `supabase/migrations/001_taskflow_schema.sql` creates the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, and RLS policies.
+The migration in `supabase/migrations/001_taskflow_schema.sql` creates the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, and RLS policies. Apply `supabase/migrations/002_task_workflow_rpc.sql` after it to add server-validated task transitions and reassignment.
 
 ## Setup order
 
@@ -56,10 +56,10 @@ Run each check while signed in as the named account, using the browser client (n
 | Read task activity | Yes | Yes |
 | Read another user’s notifications | No | No |
 
-The frontend may hide unavailable actions, but the RLS policies are the source of truth. For status transitions, use a validated RPC or Edge Function in the next phase so activity records and badge awarding are written atomically.
+The frontend may hide unavailable actions, but the RLS policies and workflow trigger/RPCs are the source of truth. Call `transition_task(task_id, next_status, work_summary)` for review workflow and `reassign_task(task_id, assignee_id)` for owner reassignment so the status change and activity record stay together.
 
 ## Phase 1 handoff
 
 Created: schema, relationships, constraints, indexes, profile-on-signup trigger, safe historical activity references, badge seed data, and table-level RLS policies.
 
-Remaining: connect the React auth context to Supabase, add validated task transition RPCs, and run the two-account checklist against a real project.
+Remaining: apply the workflow migration, connect realtime subscriptions, and run the two-account checklist against a real project.
