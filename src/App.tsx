@@ -196,7 +196,12 @@ function AppShell() {
 
   const createProject = async (project: Project) => {
     if (supabase && isConfigured && user && !isDemoMode) {
-      const { error } = await supabase.from('projects').insert({ owner_id: user.id, name: project.name.trim(), description: project.description, project_type: project.type, deadline: project.deadline ?? null })
+      const { error } = await supabase.rpc('create_project', {
+        target_name: project.name.trim(),
+        target_description: project.description,
+        target_type: project.type,
+        target_deadline: project.deadline ?? null,
+      })
       if (error) return { error: error.message }
       await loadSupabaseData()
     } else setProjects(current => [project, ...current])
