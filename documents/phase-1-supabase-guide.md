@@ -1,0 +1,65 @@
+# TaskFlow Phase 1 — Supabase setup
+
+The migration in `supabase/migrations/001_taskflow_schema.sql` creates the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, and RLS policies.
+
+## Setup order
+
+1. Create a Supabase project.
+2. In **Authentication → Providers**, enable Email. Google and GitHub are optional; if enabled, add their provider credentials and the deployed callback URL.
+3. Run the migration in the Supabase SQL editor (or with the Supabase CLI).
+4. Add the frontend variables to `.env.local`:
+
+```env
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+```
+
+The frontend must never receive `SUPABASE_SERVICE_ROLE_KEY`.
+
+## Auth settings
+
+- Email confirmations: enable for production; disable only for local smoke tests.
+- Minimum password length: 8 or more.
+- Set Site URL and Redirect URLs for local Vite (`http://localhost:5173`) and the Vercel deployment.
+- Configure Google/GitHub OAuth only when the provider callback URLs are ready.
+
+## Seed/demo data
+
+The migration seeds the three required badges. To create two test users, use **Authentication → Users → Add user** or sign up through the application. The signup trigger creates each profile automatically. After both users exist, run a small authenticated seed script using the Supabase client or SQL editor with known UUIDs:
+
+```sql
+-- Replace both UUIDs with auth.users IDs from the dashboard.
+insert into public.projects (owner_id, name, description, project_type)
+values ('OWNER_UUID', 'Demo team project', 'RLS verification project', 'team')
+returning id;
+
+insert into public.project_members (project_id, user_id, role)
+values ('PROJECT_UUID', 'MEMBER_UUID', 'member');
+
+insert into public.tasks (project_id, creator_id, assignee_id, title, description)
+values ('PROJECT_UUID', 'OWNER_UUID', 'MEMBER_UUID', 'Verify member workflow', 'A task used for two-account testing.');
+```
+
+## Two-account RLS checklist
+
+Run each check while signed in as the named account, using the browser client (never the service role):
+
+| Check | Owner | Member |
+| --- | --- | --- |
+| Read the project and its tasks | Yes | Yes |
+| Update project settings | Yes | No |
+| Invite or remove members | Yes | No |
+| Update a task assigned to self | Yes | Yes |
+| Update a task assigned to another user | Yes | No |
+| Approve / close a submitted task | Yes | No |
+| Reassign a task | Yes | No |
+| Read task activity | Yes | Yes |
+| Read another user’s notifications | No | No |
+
+The frontend may hide unavailable actions, but the RLS policies are the source of truth. For status transitions, use a validated RPC or Edge Function in the next phase so activity records and badge awarding are written atomically.
+
+## Phase 1 handoff
+
+Created: schema, relationships, constraints, indexes, profile-on-signup trigger, safe historical activity references, badge seed data, and table-level RLS policies.
+
+Remaining: connect the React auth context to Supabase, add validated task transition RPCs, and run the two-account checklist against a real project.

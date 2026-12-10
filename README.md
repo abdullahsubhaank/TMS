@@ -1,0 +1,27 @@
+# TaskFlow
+
+TaskFlow is a calm, collaborative task management MVP built from the provided hackathon prompt.
+
+## Run locally
+
+```bash
+npm install
+npm run dev
+```
+
+The UI starts in local demo mode. Copy `.env.example` to `.env.local` and add the Supabase URL and publishable key when the backend project is ready.
+
+## Current phase status
+
+- Phase 1: Supabase schema, trigger, indexes, RLS policies, badge seeds, and setup guide are in `supabase/migrations/001_taskflow_schema.sql` and `documents/phase-1-supabase-guide.md`.
+- Phase 2: Vite + React + TypeScript structure, client initialization, responsive shell, routes, and reusable UI styles are implemented.
+- Phase 3: Landing, auth UI, dashboard, project creation, projects, task board, project detail, activity, profile settings, and demo interactions are implemented.
+- Phase 4: Supabase auth/session wiring, validated task transition RPCs, realtime subscriptions, and two-account end-to-end verification remain to be connected once a Supabase project is available.
+
+## Verify
+
+```bash
+npm run build
+```
+
+The current build passes with TypeScript checking and a Vite production bundle.
