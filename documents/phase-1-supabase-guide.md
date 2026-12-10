@@ -1,6 +1,6 @@
 # TaskFlow Phase 1 — Supabase setup
 
-The migrations in `supabase/migrations/001_taskflow_schema.sql`, `002_task_workflow_rpc.sql`, and `003_api_grants.sql` create the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, RLS policies, workflow guards, and PostgREST role grants. Apply them in order.
+The migrations in `supabase/migrations/001_taskflow_schema.sql`, `002_task_workflow_rpc.sql`, and `003_api_grants.sql` create the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, RLS policies, workflow guards, and PostgREST role grants. If the tables already exist but `record_task_activity` is missing, apply `004_repair_activity_function.sql` as a repair.
 
 ## Setup order
 
