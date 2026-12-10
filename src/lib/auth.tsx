@@ -11,6 +11,7 @@ interface AuthContextValue {
   isDemoMode: boolean
   signIn: (email: string, password: string) => Promise<{ error?: string }>
   signUp: (email: string, password: string, displayName: string) => Promise<{ error?: string; needsConfirmation?: boolean }>
+  resendConfirmation: (email: string) => Promise<{ error?: string }>
   signInWithGoogle: () => Promise<{ error?: string }>
   signOut: () => Promise<void>
 }
@@ -61,10 +62,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { full_name: displayName } },
+        options: { data: { full_name: displayName }, emailRedirectTo: `${window.location.origin}/app` },
       })
       if (error) return { error: error.message }
       return { needsConfirmation: !data.session }
+    },
+    async resendConfirmation(email) {
+      if (!supabase) return isDemoMode ? {} : { error: 'Authentication is not configured on this deployment yet.' }
+      const { error } = await supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: `${window.location.origin}/app` } })
+      return error ? { error: error.message } : {}
     },
     async signInWithGoogle() {
       if (!supabase) return isDemoMode ? {} : { error: 'Google sign-in is not configured on this deployment yet.' }

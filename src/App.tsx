@@ -65,12 +65,13 @@ function Feature({ icon, title, text }: { icon: ReactNode; title: string; text: 
 
 function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   const navigate = useNavigate()
-  const { signIn, signUp, signInWithGoogle, isConfigured, isDemoMode } = useAuth()
+  const { signIn, signUp, resendConfirmation, signInWithGoogle, isConfigured, isDemoMode } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [confirmationEmail, setConfirmationEmail] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const isSignup = mode === 'signup'
   const handleSubmit = async () => {
@@ -82,7 +83,7 @@ function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     const response: { error?: string; needsConfirmation?: boolean } = isSignup ? await signUp(email, password, name) : await signIn(email, password)
     setSubmitting(false)
     if (response.error) { setError(response.error); return }
-    if (response.needsConfirmation) { setNotice('Check your email to confirm your account, then come back to sign in.'); return }
+    if (response.needsConfirmation) { setConfirmationEmail(email); setNotice('Account created. Check your email to confirm it, then come back to sign in.'); return }
     navigate('/app')
   }
   const handleGoogle = async () => {
@@ -91,7 +92,13 @@ function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
     const response = await signInWithGoogle()
     if (response.error) setError(response.error)
   }
-  return <div className="auth-page"><div className="auth-art"><Link className="brand brand-light" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link><div className="auth-art-copy"><div className="eyebrow eyebrow-light">Make progress visible</div><h1>Less status<br /><span>theatre.</span><br />More momentum.</h1><p>A home for the work that matters and the people making it happen.</p></div><div className="auth-art-foot">“Clarity is a kindness to your future self.”</div></div><div className="auth-form-wrap"><div className="auth-form"><div className="mobile-brand"><Link className="brand" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link></div><div className="eyebrow">Welcome to TaskFlow</div><h2>{isSignup ? 'Create your workspace.' : 'Welcome back.'}</h2><p className="form-intro">{isSignup ? 'Start with a focused place for your next project.' : 'Sign in to pick up where you left off.'}</p>{!isConfigured && !isDemoMode && <div className="form-message error-message">Secure authentication is not configured for this deployment. Add the Supabase environment variables in Vercel before using TaskFlow.</div>}{isSignup && <label>Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Alex Kim" /></label>}<label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>{error && <div className="form-message error-message">{error}</div>}{notice && <div className="form-message success-message">{notice}</div>}<button className="button button-primary full-width" disabled={submitting} onClick={handleSubmit}>{submitting ? 'Connecting…' : isSignup ? 'Create workspace' : 'Sign in'} <ArrowRight size={17} /></button><div className="auth-divider"><span>or continue with</span></div><button className="social-button" onClick={handleGoogle}>Continue with Google</button><p className="auth-switch">{isSignup ? 'Already have an account?' : 'New to TaskFlow?'} <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign in' : 'Create an account'}</Link></p><p className="demo-note"><Zap size={14} /> {isDemoMode ? 'Local demo mode is enabled.' : 'Secure sign-in is required.'}</p></div></div></div>
+  const handleResend = async () => {
+    setError('')
+    const response = await resendConfirmation(confirmationEmail)
+    if (response.error) setError(response.error)
+    else setNotice('A new confirmation email has been sent.')
+  }
+  return <div className="auth-page"><div className="auth-art"><Link className="brand brand-light" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link><div className="auth-art-copy"><div className="eyebrow eyebrow-light">Make progress visible</div><h1>Less status<br /><span>theatre.</span><br />More momentum.</h1><p>A home for the work that matters and the people making it happen.</p></div><div className="auth-art-foot">“Clarity is a kindness to your future self.”</div></div><div className="auth-form-wrap"><div className="auth-form"><div className="mobile-brand"><Link className="brand" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link></div><div className="eyebrow">Welcome to TaskFlow</div><h2>{isSignup ? 'Create your workspace.' : 'Welcome back.'}</h2><p className="form-intro">{isSignup ? 'Start with a focused place for your next project.' : 'Sign in to pick up where you left off.'}</p>{!isConfigured && !isDemoMode && <div className="form-message error-message">Secure authentication is not configured for this deployment. Add the Supabase environment variables in Vercel before using TaskFlow.</div>}{isSignup && <label>Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Alex Kim" /></label>}<label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>{error && <div className="form-message error-message">{error}</div>}{notice && <div className="form-message success-message">{notice}</div>}{confirmationEmail && <button className="resend-link" onClick={handleResend}>Resend confirmation email</button>}<button className="button button-primary full-width" disabled={submitting} onClick={handleSubmit}>{submitting ? 'Connecting…' : isSignup ? 'Create workspace' : 'Sign in'} <ArrowRight size={17} /></button><div className="auth-divider"><span>or continue with</span></div><button className="social-button" onClick={handleGoogle}>Continue with Google</button><p className="auth-switch">{isSignup ? 'Already have an account?' : 'New to TaskFlow?'} <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign in' : 'Create an account'}</Link></p><p className="demo-note"><Zap size={14} /> {isDemoMode ? 'Local demo mode is enabled.' : 'Secure sign-in is required.'}</p></div></div></div>
 }
 
 type ProjectRow = { id: string; name: string; description: string; project_type: 'individual' | 'team'; deadline: string | null }
