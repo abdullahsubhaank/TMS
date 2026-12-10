@@ -188,12 +188,13 @@ function AppShell() {
 
   const createProject = async (project: Project) => {
     if (supabase && isConfigured && user && !isDemoMode) {
-      const { error } = await supabase.from('projects').insert({ owner_id: user.id, name: project.name, description: project.description, project_type: project.type, deadline: project.deadline ?? null })
-      if (error) return
+      const { error } = await supabase.from('projects').insert({ owner_id: user.id, name: project.name.trim(), description: project.description, project_type: project.type, deadline: project.deadline ?? null })
+      if (error) return { error: error.message }
       await loadSupabaseData()
     } else setProjects(current => [project, ...current])
     setShowCreate(false)
     navigate('/app/projects')
+    return {}
   }
 
   const createTask = async (draft: TaskDraft) => {
@@ -304,6 +305,19 @@ function TaskCreateModal({ projectId, onClose, onCreate }: { projectId: string; 
   return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal task-modal" onMouseDown={event => event.stopPropagation()}><div className="modal-header"><div><div className="eyebrow">New task</div><h2>Make the next step clear.</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div><label>Task title<input autoFocus value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Draft the project brief" /></label><label>Description <span className="label-optional">optional</span><textarea value={description} onChange={event => setDescription(event.target.value)} placeholder="Add useful context for the person doing the work." /></label><div className="task-modal-grid"><label>Priority<select value={priority} onChange={event => setPriority(event.target.value as 'low' | 'medium' | 'high')}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label><label>Due date <span className="label-optional">optional</span><input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label></div>{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><button className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!title.trim()} onClick={submit}>Create task <ArrowRight size={16} /></button></div></div></div>
 }
 
-function CreateProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate: (project: Project) => void }) { const [name, setName] = useState(''); const [type, setType] = useState<'team' | 'individual'>('team'); return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={event => event.stopPropagation()}><div className="modal-header"><div><div className="eyebrow">New project</div><h2>Start with a clear brief.</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div><label>Project name<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Campus Atlas" /></label><label>What kind of project is this?<div className="type-options"><button className={type === 'team' ? 'selected' : ''} onClick={() => setType('team')}><Users size={18} /><strong>Team</strong><span>Invite people and move together.</span></button><button className={type === 'individual' ? 'selected' : ''} onClick={() => setType('individual')}><Target size={18} /><strong>Individual</strong><span>Keep a focused personal project.</span></button></div></label><div className="modal-actions"><button className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!name.trim()} onClick={() => onCreate({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, description: type === 'team' ? 'A new shared project ready for good work.' : 'A focused personal project.', type, progress: 0, taskCount: 0, memberCount: type === 'team' ? 1 : 1, color: 'orange', initials: name.slice(0, 2).toUpperCase() })}>Create project <ArrowRight size={16} /></button></div></div></div> }
+function CreateProjectModal({ onClose, onCreate }: { onClose: () => void; onCreate: (project: Project) => Promise<{ error?: string }> }) {
+  const [name, setName] = useState('')
+  const [type, setType] = useState<'team' | 'individual'>('team')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const submit = async () => {
+    setError('')
+    setSaving(true)
+    const result = await onCreate({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, description: type === 'team' ? 'A new shared project ready for good work.' : 'A focused personal project.', type, progress: 0, taskCount: 0, memberCount: 1, color: 'orange', initials: name.slice(0, 2).toUpperCase() })
+    setSaving(false)
+    if (result.error) setError(result.error)
+  }
+  return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal" onMouseDown={event => event.stopPropagation()}><div className="modal-header"><div><div className="eyebrow">New project</div><h2>Start with a clear brief.</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div><label>Project name<input autoFocus value={name} onChange={event => setName(event.target.value)} placeholder="e.g. Campus Atlas" /></label><label>What kind of project is this?<div className="type-options"><button type="button" className={type === 'team' ? 'selected' : ''} onClick={() => setType('team')}><Users size={18} /><strong>Team</strong><span>Invite people and move together.</span></button><button type="button" className={type === 'individual' ? 'selected' : ''} onClick={() => setType('individual')}><Target size={18} /><strong>Individual</strong><span>Keep a focused personal project.</span></button></div></label>{error && <div className="form-message error-message">Couldn’t create project: {error}</div>}<div className="modal-actions"><button className="button button-quiet" onClick={onClose}>Cancel</button><button type="button" className="button button-primary" disabled={!name.trim() || saving} onClick={() => void submit()}>{saving ? 'Creating…' : 'Create project'} {!saving && <ArrowRight size={16} />}</button></div></div></div>
+}
 
 export default App
