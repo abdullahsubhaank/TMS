@@ -1,6 +1,6 @@
 # TaskFlow Phase 1 — Supabase setup
 
-The migration in `supabase/migrations/001_taskflow_schema.sql` creates the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, and RLS policies. Apply `supabase/migrations/002_task_workflow_rpc.sql` after it to add server-validated task transitions and reassignment.
+The migrations in `supabase/migrations/001_taskflow_schema.sql`, `002_task_workflow_rpc.sql`, and `003_api_grants.sql` create the TaskFlow data model, indexes, timestamps, signup profile trigger, seed badges, RLS policies, workflow guards, and PostgREST role grants. Apply them in order.
 
 ## Setup order
 
@@ -62,4 +62,4 @@ The frontend may hide unavailable actions, but the RLS policies and workflow tri
 
 Created: schema, relationships, constraints, indexes, profile-on-signup trigger, safe historical activity references, badge seed data, and table-level RLS policies.
 
-Remaining: apply the workflow migration, connect realtime subscriptions, and run the two-account checklist against a real project.
+Remaining: apply the workflow and API-grants migrations, connect realtime subscriptions, and run the two-account checklist against a real project.
