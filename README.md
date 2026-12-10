@@ -21,10 +21,10 @@ VITE_DEMO_MODE=false
 
 ## Current phase status
 
-- Phase 1: Supabase schema, trigger, indexes, RLS policies, badge seeds, API grants, signup repairs, task audit logging, and setup guide are in `supabase/migrations/001_taskflow_schema.sql` through `006_task_creation_activity.sql` and `documents/phase-1-supabase-guide.md`.
+- Phase 1: Supabase schema, trigger, indexes, RLS policies, badge seeds, API grants, signup repairs, task audit logging, invitation acceptance, collaboration guards, and setup guide are in `supabase/migrations/001_taskflow_schema.sql` through `008_collaboration_guards.sql` and `documents/phase-1-supabase-guide.md`.
 - Phase 2: Vite + React + TypeScript structure, client initialization, responsive shell, routes, and reusable UI styles are implemented.
-- Phase 3: Landing, auth UI, dashboard, project creation, projects, task board, project detail, activity, profile settings, and demo interactions are implemented.
-- Phase 4 in progress: Supabase auth/session wiring, protected routes, signup metadata, profile loading/saving, username validation, logout, server-validated task transition/reassignment functions, project/task loading, project creation, and realtime refresh subscriptions are connected. Invitations, notifications, badge awarding, and two-account end-to-end verification remain to be connected once a Supabase project is available.
+- Phase 3: Landing, auth UI, dashboard, project creation, projects, task board, project detail, activity, profile settings, invitations, member acceptance, task assignment, and demo interactions are implemented.
+- Phase 4 in progress: Supabase auth/session wiring, protected routes, signup metadata, profile loading/saving, username validation, logout, server-validated task transition/reassignment functions, project/task loading, collaboration flows, project creation, and realtime refresh subscriptions are connected. Notifications, badge awarding, and two-account end-to-end verification remain.
 
 ## Verify
 

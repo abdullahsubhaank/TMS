@@ -15,6 +15,14 @@ export interface Project {
   initials: string
 }
 
+export interface ProjectMember {
+  userId: string
+  name: string
+  username: string
+  initials: string
+  role: 'owner' | 'member'
+}
+
 export interface Task {
   id: string
   title: string
