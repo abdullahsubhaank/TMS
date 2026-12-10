@@ -9,7 +9,15 @@ npm install
 npm run dev
 ```
 
-The UI starts in local demo mode. Copy `.env.example` to `.env.local` and add the Supabase URL and publishable key when the backend project is ready.
+The UI requires Supabase authentication by default. Copy `.env.example` to `.env.local` and add the Supabase URL and publishable key. For local-only visual review, set `VITE_DEMO_MODE=true`; this flag is ignored in production builds.
+
+For Vercel, add these environment variables for the **Production**, **Preview**, and **Development** environments, then redeploy:
+
+```env
+VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+VITE_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+VITE_DEMO_MODE=false
+```
 
 ## Current phase status
 

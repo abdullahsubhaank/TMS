@@ -1,15 +1,17 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
-import { isSupabaseConfigured, supabase } from './supabase'
+import { isDemoMode, isSupabaseConfigured, supabase } from './supabase'
 
 interface AuthContextValue {
   user: User | null
   session: Session | null
   loading: boolean
   isConfigured: boolean
+  isDemoMode: boolean
   signIn: (email: string, password: string) => Promise<{ error?: string }>
   signUp: (email: string, password: string, displayName: string) => Promise<{ error?: string; needsConfirmation?: boolean }>
+  signInWithGoogle: () => Promise<{ error?: string }>
   signOut: () => Promise<void>
 }
 
@@ -48,13 +50,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     session,
     loading,
     isConfigured: isSupabaseConfigured,
+    isDemoMode,
     async signIn(email, password) {
-      if (!supabase) return {}
+      if (!supabase) return isDemoMode ? {} : { error: 'Authentication is not configured on this deployment yet.' }
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       return error ? { error: error.message } : {}
     },
     async signUp(email, password, displayName) {
-      if (!supabase) return {}
+      if (!supabase) return isDemoMode ? {} : { error: 'Authentication is not configured on this deployment yet.' }
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
@@ -62,6 +65,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       if (error) return { error: error.message }
       return { needsConfirmation: !data.session }
+    },
+    async signInWithGoogle() {
+      if (!supabase) return isDemoMode ? {} : { error: 'Google sign-in is not configured on this deployment yet.' }
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: `${window.location.origin}/app` },
+      })
+      return error ? { error: error.message } : {}
     },
     async signOut() {
       if (supabase) await supabase.auth.signOut()
