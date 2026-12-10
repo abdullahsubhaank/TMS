@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -88,18 +88,79 @@ function AuthPage({ mode }: { mode: 'login' | 'signup' }) {
   return <div className="auth-page"><div className="auth-art"><Link className="brand brand-light" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link><div className="auth-art-copy"><div className="eyebrow eyebrow-light">Make progress visible</div><h1>Less status<br /><span>theatre.</span><br />More momentum.</h1><p>A home for the work that matters and the people making it happen.</p></div><div className="auth-art-foot">“Clarity is a kindness to your future self.”</div></div><div className="auth-form-wrap"><div className="auth-form"><div className="mobile-brand"><Link className="brand" to="/"><span className="brand-mark">TF</span><span>taskflow</span></Link></div><div className="eyebrow">Welcome to TaskFlow</div><h2>{isSignup ? 'Create your workspace.' : 'Welcome back.'}</h2><p className="form-intro">{isSignup ? 'Start with a focused place for your next project.' : 'Sign in to pick up where you left off.'}</p>{isSignup && <label>Name<input value={name} onChange={e => setName(e.target.value)} placeholder="Alex Kim" /></label>}<label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@company.com" /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>{error && <div className="form-message error-message">{error}</div>}{notice && <div className="form-message success-message">{notice}</div>}<button className="button button-primary full-width" disabled={submitting} onClick={handleSubmit}>{submitting ? 'Connecting…' : isSignup ? 'Create workspace' : 'Sign in'} <ArrowRight size={17} /></button><div className="auth-divider"><span>or continue with</span></div><button className="social-button" onClick={() => navigate('/app')}>Continue with Google</button><p className="auth-switch">{isSignup ? 'Already have an account?' : 'New to TaskFlow?'} <Link to={isSignup ? '/login' : '/signup'}>{isSignup ? 'Sign in' : 'Create an account'}</Link></p><p className="demo-note"><Zap size={14} /> {isConfigured ? 'Supabase authentication is connected.' : 'Demo mode is ready — no account required.'}</p></div></div></div>
 }
 
+type ProjectRow = { id: string; name: string; description: string; project_type: 'individual' | 'team'; deadline: string | null }
+type TaskRowData = { id: string; title: string; description: string; project_id: string; assignee_id: string | null; status: TaskStatus; priority: 'low' | 'medium' | 'high'; due_date: string | null; labels: string[] | null; assignee?: { display_name: string | null; username: string | null } | { display_name: string | null; username: string | null }[] | null }
+
+function projectFromRow(row: ProjectRow, taskRows: TaskRowData[], memberRows: { project_id: string }[]): Project {
+  const projectTasks = taskRows.filter(task => task.project_id === row.id)
+  const completed = projectTasks.filter(task => task.status === 'completed' || task.status === 'closed').length
+  return { id: row.id, name: row.name, description: row.description, type: row.project_type, progress: projectTasks.length ? Math.round((completed / projectTasks.length) * 100) : 0, taskCount: projectTasks.length, memberCount: Math.max(1, memberRows.filter(member => member.project_id === row.id).length), deadline: row.deadline ?? undefined, color: row.project_type === 'team' ? 'blue' : 'violet', initials: row.name.slice(0, 2).toUpperCase() }
+}
+
+function taskFromRow(row: TaskRowData): Task {
+  const relation = Array.isArray(row.assignee) ? row.assignee[0] : row.assignee
+  const displayName = relation?.display_name || relation?.username || 'Unassigned'
+  return { id: row.id, title: row.title, description: row.description, projectId: row.project_id, assignee: displayName, assigneeInitials: displayName === 'Unassigned' ? '--' : displayName.slice(0, 2).toUpperCase(), status: row.status, priority: row.priority, due: row.due_date ?? 'No due date', labels: row.labels ?? [] }
+}
+
 function AppShell() {
   const [projects, setProjects] = useState(seedProjects)
   const [tasks, setTasks] = useState(seedTasks)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [query, setQuery] = useState('')
+  const { user, isConfigured } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
   const active = navItems.find(item => item.path === location.pathname)?.label ?? (location.pathname.includes('/project') ? 'Projects' : 'Overview')
   const filteredTasks = useMemo(() => tasks.filter(task => task.title.toLowerCase().includes(query.toLowerCase())), [tasks, query])
-  const changeTaskStatus = (taskId: string, status: TaskStatus) => setTasks(current => current.map(task => task.id === taskId ? { ...task, status } : task))
-  const createProject = (project: Project) => { setProjects(current => [project, ...current]); setShowCreate(false); navigate('/app/projects') }
+  const loadSupabaseData = useCallback(async () => {
+    if (!supabase || !isConfigured || !user) return
+    const [{ data: projectRows }, { data: taskRows }, { data: memberRows }] = await Promise.all([
+      supabase.from('projects').select('id, name, description, project_type, deadline').order('created_at', { ascending: false }),
+      supabase.from('tasks').select('id, title, description, project_id, assignee_id, status, priority, due_date, labels, assignee:profiles!tasks_assignee_id_fkey(display_name, username)').order('updated_at', { ascending: false }),
+      supabase.from('project_members').select('project_id'),
+    ])
+    if (!projectRows || !taskRows) return
+    const safeProjects = projectRows as ProjectRow[]
+    const safeTasks = taskRows as unknown as TaskRowData[]
+    const safeMembers = (memberRows ?? []) as { project_id: string }[]
+    setTasks(safeTasks.map(taskFromRow))
+    setProjects(safeProjects.map(project => projectFromRow(project, safeTasks, safeMembers)))
+  }, [isConfigured, user])
+
+  useEffect(() => {
+    if (!supabase || !isConfigured || !user) return
+    const client = supabase
+    void loadSupabaseData()
+    const channel = client.channel('taskflow-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => void loadSupabaseData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => void loadSupabaseData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, () => void loadSupabaseData())
+      .subscribe()
+    return () => { void client.removeChannel(channel) }
+  }, [isConfigured, loadSupabaseData, user])
+
+  const changeTaskStatus = async (taskId: string, status: TaskStatus) => {
+    if (supabase && isConfigured) {
+      const { error } = await supabase.rpc('transition_task', { target_task: taskId, next_status: status, work_summary: status === 'submitted' ? 'Submitted from the TaskFlow board.' : null })
+      if (!error) await loadSupabaseData()
+      return
+    }
+    setTasks(current => current.map(task => task.id === taskId ? { ...task, status } : task))
+  }
+
+  const createProject = async (project: Project) => {
+    if (supabase && isConfigured && user) {
+      const { error } = await supabase.from('projects').insert({ owner_id: user.id, name: project.name, description: project.description, project_type: project.type, deadline: project.deadline ?? null })
+      if (error) return
+      await loadSupabaseData()
+    } else {
+      setProjects(current => [project, ...current])
+    }
+    setShowCreate(false)
+    navigate('/app/projects')
+  }
 
   return <div className="app-shell"><aside className={`app-sidebar ${mobileNavOpen ? 'open' : ''}`}><div className="sidebar-top"><Link className="brand" to="/app"><span className="brand-mark">TF</span><span>taskflow</span></Link><button className="icon-button mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation"><X size={19} /></button></div><div className="workspace-switcher"><div className="workspace-avatar">A</div><div><strong>Alex's workspace</strong><span>Personal + team</span></div><ChevronDown size={15} /></div><div className="sidebar-label">WORKSPACE</div><nav className="app-nav">{navItems.map(item => <Link key={item.path} className={`app-nav-link ${active === item.label ? 'active' : ''}`} to={item.path} onClick={() => setMobileNavOpen(false)}><item.icon size={18} strokeWidth={active === item.label ? 2.2 : 1.8} /><span>{item.label}</span>{item.label === 'My tasks' && <span className="nav-count">3</span>}</Link>)}</nav><div className="sidebar-label sidebar-label-spaced">YOUR PROJECTS <button className="sidebar-plus" onClick={() => setShowCreate(true)} aria-label="Create project"><Plus size={15} /></button></div><div className="project-mini-list">{projects.map(project => <Link key={project.id} to={`/app/projects/${project.id}`} className="project-mini"><span className={`project-dot ${project.color}`} />{project.name}<span className="mini-project-progress">{project.progress}%</span></Link>)}</div><div className="sidebar-bottom"><Link className="app-nav-link" to="/app/settings"><Settings size={18} /><span>Settings</span></Link><div className="user-card"><div className="avatar avatar-orange">AK</div><div><strong>Alex Kim</strong><span>@alexkim</span></div><MoreHorizontal size={16} /></div></div></aside><div className="app-main"><header className="app-header"><button className="icon-button mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><div className="breadcrumbs"><span>Workspace</span><span>/</span><strong>{active}</strong></div><div className="header-actions"><div className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tasks" /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><span /></button><button className="header-avatar">AK</button></div></header><main className="app-content"><Routes><Route index element={<Dashboard projects={projects} tasks={tasks} onCreate={() => setShowCreate(true)} onStatusChange={changeTaskStatus} />} /><Route path="tasks" element={<TasksPage tasks={filteredTasks} onStatusChange={changeTaskStatus} />} /><Route path="projects" element={<ProjectsPage projects={projects} onCreate={() => setShowCreate(true)} />} /><Route path="projects/:projectId" element={<ProjectDetails projects={projects} tasks={tasks} onStatusChange={changeTaskStatus} />} /><Route path="activity" element={<ActivityPage />} /><Route path="settings" element={<SettingsPage />} /><Route path="*" element={<Navigate to="/app" replace />} /></Routes></main></div>{showCreate && <CreateProjectModal onClose={() => setShowCreate(false)} onCreate={createProject} />}</div>
 }

@@ -16,7 +16,7 @@ The UI starts in local demo mode. Copy `.env.example` to `.env.local` and add th
 - Phase 1: Supabase schema, trigger, indexes, RLS policies, badge seeds, and setup guide are in `supabase/migrations/001_taskflow_schema.sql` and `documents/phase-1-supabase-guide.md`.
 - Phase 2: Vite + React + TypeScript structure, client initialization, responsive shell, routes, and reusable UI styles are implemented.
 - Phase 3: Landing, auth UI, dashboard, project creation, projects, task board, project detail, activity, profile settings, and demo interactions are implemented.
-- Phase 4 in progress: Supabase auth/session wiring, protected routes, signup metadata, profile loading/saving, username validation, logout, and server-validated task transition/reassignment functions are connected. Realtime subscriptions and two-account end-to-end verification remain to be connected once a Supabase project is available.
+- Phase 4 in progress: Supabase auth/session wiring, protected routes, signup metadata, profile loading/saving, username validation, logout, server-validated task transition/reassignment functions, project/task loading, project creation, and realtime refresh subscriptions are connected. Invitations, notifications, badge awarding, and two-account end-to-end verification remain to be connected once a Supabase project is available.
 
 ## Verify
 
