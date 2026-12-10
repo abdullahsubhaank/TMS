@@ -29,6 +29,7 @@ export interface Task {
   description: string
   projectId: string
   projectName?: string
+  assigneeId?: string
   assignee: string
   assigneeInitials: string
   status: TaskStatus
