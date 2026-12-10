@@ -4,7 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-r
 import {
   ArrowRight, Bell, BookOpen, Boxes, CalendarDays, Check, ChevronDown, CircleHelp, ClipboardList,
   Clock3, FolderKanban, Gauge, GitBranch, LayoutDashboard, ListTodo, Menu, MoreHorizontal, Plus,
-  Search, Settings, Sparkles, Target, Users, X, Zap,
+  RefreshCw, Search, Settings, Sparkles, Target, Users, X, Zap,
 } from 'lucide-react'
 import { activity as seedActivity, projects as seedProjects, tasks as seedTasks } from './data'
 import type { Activity, Project, ProjectMember, Task, TaskStatus } from './types'
@@ -129,6 +129,8 @@ function AppShell() {
   const [activities, setActivities] = useState(() => isDemoMode ? seedActivity : [])
   const [projectMembers, setProjectMembers] = useState<Record<string, ProjectMember[]>>({})
   const [invitations, setInvitations] = useState<Invitation[]>([])
+  const [refreshing, setRefreshing] = useState(false)
+  const [lastSyncedAt, setLastSyncedAt] = useState<Date | null>(null)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showCreate, setShowCreate] = useState(false)
   const [taskProjectId, setTaskProjectId] = useState<string | null>(null)
@@ -139,9 +141,9 @@ function AppShell() {
   const currentUser: CurrentUser = { name: profile?.display_name || user?.user_metadata.full_name || 'Your workspace', username: profile?.username || '', initials: (profile?.display_name || user?.user_metadata.full_name || 'You').slice(0, 2).toUpperCase() }
   const filteredTasks = useMemo(() => tasks.filter(task => task.title.toLowerCase().includes(query.toLowerCase())), [tasks, query])
 
-  const loadSupabaseData = useCallback(async () => {
+  const loadSupabaseData = useCallback(async (showLoading = true) => {
     if (!supabase || !isConfigured || !user) return
-    setProfileLoading(true)
+    if (showLoading) setProfileLoading(true)
     const [{ data: profileRow }, { data: projectRows }, { data: taskRows }, { data: memberRows }, { data: activityRows }, { data: invitationRows }] = await Promise.all([
       supabase.from('profiles').select('id, username, display_name, avatar_url, bio').eq('id', user.id).maybeSingle(),
       supabase.from('projects').select('id, name, description, project_type, deadline').order('created_at', { ascending: false }),
@@ -165,21 +167,29 @@ function AppShell() {
     }
     if (activityRows) setActivities(activityRows.map((item: any) => { const actor = Array.isArray(item.actor) ? item.actor[0] : item.actor; const name = actor?.display_name || actor?.username || 'Someone'; return { id: item.id, actor: name, actorInitials: name.slice(0, 2).toUpperCase(), action: String(item.action_type).replaceAll('_', ' '), detail: item.message || 'Task activity', time: new Date(item.created_at).toLocaleDateString(), color: 'orange' } }))
     if (invitationRows) setInvitations(invitationRows.map((item: any) => { const project = Array.isArray(item.project) ? item.project[0] : item.project; const inviter = Array.isArray(item.inviter) ? item.inviter[0] : item.inviter; return { id: item.id, projectId: item.project_id, projectName: project?.name || 'Project', inviterName: inviter?.display_name || inviter?.username || 'A teammate' } }))
-    setProfileLoading(false)
+    if (showLoading) setProfileLoading(false)
+    setLastSyncedAt(new Date())
   }, [isConfigured, user])
 
   useEffect(() => {
     if (!supabase || !isConfigured || !user || isDemoMode) return
     const client = supabase
-    void loadSupabaseData()
+    void loadSupabaseData(true)
     const channel = client.channel('taskflow-live')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => void loadSupabaseData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => void loadSupabaseData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, () => void loadSupabaseData())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_activity' }, () => void loadSupabaseData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, () => void loadSupabaseData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => void loadSupabaseData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_members' }, () => void loadSupabaseData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'task_activity' }, () => void loadSupabaseData(false))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'project_invitations' }, () => void loadSupabaseData(false))
       .subscribe()
-    return () => { void client.removeChannel(channel) }
+    const fallbackRefresh = window.setInterval(() => void loadSupabaseData(false), 15000)
+    return () => { window.clearInterval(fallbackRefresh); void client.removeChannel(channel) }
   }, [isConfigured, isDemoMode, loadSupabaseData, user])
+
+  const refreshWorkspace = async () => {
+    setRefreshing(true)
+    try { await loadSupabaseData(false) } finally { setRefreshing(false) }
+  }
 
   const changeTaskStatus = async (taskId: string, status: TaskStatus) => {
     if (supabase && isConfigured && !isDemoMode) {
@@ -188,7 +198,7 @@ function AppShell() {
         ? currentTask.status === 'todo' ? 'in_progress' : 'submitted'
         : status
       const { error } = await supabase.rpc('transition_task', { target_task: taskId, next_status: nextStatus, work_summary: nextStatus === 'submitted' ? 'Completed the task and submitted it for review.' : null })
-      if (!error) await loadSupabaseData()
+      if (!error) await loadSupabaseData(false)
       return
     }
     setTasks(current => current.map(task => task.id === taskId ? { ...task, status } : task))
@@ -203,7 +213,7 @@ function AppShell() {
         target_deadline: project.deadline ?? null,
       })
       if (error) return { error: error.message }
-      await loadSupabaseData()
+      await loadSupabaseData(false)
     } else setProjects(current => [project, ...current])
     setShowCreate(false)
     navigate('/app/projects')
@@ -213,10 +223,11 @@ function AppShell() {
   const createTask = async (draft: TaskDraft) => {
     if (supabase && isConfigured && user && !isDemoMode) {
       const { error } = await supabase.from('tasks').insert({ project_id: draft.projectId, creator_id: user.id, assignee_id: draft.assigneeId, title: draft.title, description: draft.description, priority: draft.priority, due_date: draft.dueDate || null, labels: [] })
-      if (error) return
-      await loadSupabaseData()
+      if (error) return { error: error.message }
+      await loadSupabaseData(false)
     } else { const assignee = (projectMembers[draft.projectId] ?? []).find(member => member.userId === draft.assigneeId) ?? { name: currentUser.name, initials: currentUser.initials }; setTasks(current => [{ id: `local-${Date.now()}`, title: draft.title, description: draft.description, projectId: draft.projectId, assignee: assignee.name, assigneeInitials: assignee.initials, status: 'todo', priority: draft.priority, due: draft.dueDate || 'No due date', labels: [] }, ...current]) }
     setTaskProjectId(null)
+    return {}
   }
 
   const inviteMember = async (projectId: string, username: string) => {
@@ -225,20 +236,26 @@ function AppShell() {
     if (lookupError || !invitee) return { error: 'No registered user was found with that username.' }
     const { error } = await supabase.from('project_invitations').insert({ project_id: projectId, inviter_id: user.id, invitee_id: invitee.id, state: 'pending' })
     if (error) return { error: error.code === '23505' ? 'That user already has a pending invitation.' : error.message }
-    await loadSupabaseData()
+    await loadSupabaseData(false)
     return {}
   }
 
   const respondToInvitation = async (invitationId: string, state: 'accepted' | 'rejected') => {
     if (!supabase) return
-    await supabase.from('project_invitations').update({ state }).eq('id', invitationId)
-    await loadSupabaseData()
+    const { error } = await supabase.from('project_invitations').update({ state }).eq('id', invitationId)
+    if (error) throw new Error(error.message)
+    await loadSupabaseData(false)
+  }
+
+  const handleInvitationAccepted = async (projectId: string) => {
+    await loadSupabaseData(false)
+    navigate(`/app/projects/${projectId}`)
   }
 
   if (isConfigured && !isDemoMode && profileLoading) return <div className="route-loading"><span className="loading-orb" /> Loading your workspace…</div>
   if (isConfigured && !isDemoMode && (!profile || !profile.display_name.trim())) return <UsernameSetup user={user} onComplete={setProfile} />
 
-  return <div className="app-shell"><aside className={`app-sidebar ${mobileNavOpen ? 'open' : ''}`}><div className="sidebar-top"><Link className="brand" to="/app"><span className="brand-mark">TF</span><span>taskflow</span></Link><button className="icon-button mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation"><X size={19} /></button></div><div className="workspace-switcher"><div className="workspace-avatar">{currentUser.initials.slice(0, 1)}</div><div><strong>{currentUser.name || 'Your workspace'}'s workspace</strong><span>Personal + team</span></div><ChevronDown size={15} /></div><div className="sidebar-label">WORKSPACE</div><nav className="app-nav">{navItems.map(item => <Link key={item.path} className={`app-nav-link ${active === item.label ? 'active' : ''}`} to={item.path} onClick={() => setMobileNavOpen(false)}><item.icon size={18} strokeWidth={active === item.label ? 2.2 : 1.8} /><span>{item.label}</span>{item.label === 'My tasks' && <span className="nav-count">{tasks.filter(task => task.status !== 'completed' && task.status !== 'closed').length}</span>}</Link>)}</nav><div className="sidebar-label sidebar-label-spaced">YOUR PROJECTS <button className="sidebar-plus" onClick={() => setShowCreate(true)} aria-label="Create project"><Plus size={15} /></button></div><div className="project-mini-list">{projects.map(project => <Link key={project.id} to={`/app/projects/${project.id}`} className="project-mini"><span className={`project-dot ${project.color}`} />{project.name}<span className="mini-project-progress">{project.progress}%</span></Link>)}</div><div className="sidebar-bottom"><Link className="app-nav-link" to="/app/settings"><Settings size={18} /><span>Settings</span></Link><div className="user-card"><div className="avatar avatar-orange">{currentUser.initials}</div><div><strong>{currentUser.name}</strong><span>@{currentUser.username || 'profile'}</span></div><MoreHorizontal size={16} /></div></div></aside><div className="app-main"><header className="app-header"><button className="icon-button mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><div className="breadcrumbs"><span>Workspace</span><span>/</span><strong>{active}</strong></div><div className="header-actions"><div className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tasks" /><kbd>⌘ K</kbd></div><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><span /></button><button className="header-avatar">{currentUser.initials}</button></div></header><main className="app-content"><Routes><Route index element={<Dashboard displayName={currentUser.name} projects={projects} tasks={tasks} onCreate={() => setShowCreate(true)} onStatusChange={changeTaskStatus} activities={activities} />} /><Route path="tasks" element={<TasksPage tasks={filteredTasks} onStatusChange={changeTaskStatus} />} /><Route path="projects" element={<ProjectsPage projects={projects} onCreate={() => setShowCreate(true)} />} /><Route path="projects/:projectId" element={<ProjectDetails projects={projects} tasks={tasks} members={projectMembers} onStatusChange={changeTaskStatus} onCreateTask={setTaskProjectId} onInvite={inviteMember} currentUser={currentUser} />} /><Route path="activity" element={<ActivityPage activities={activities} />} /><Route path="settings" element={<SettingsPage />} /><Route path="*" element={<Navigate to="/app" replace />} /></Routes></main></div>{showCreate && <CreateProjectModal onClose={() => setShowCreate(false)} onCreate={createProject} />}{taskProjectId && <TaskCreateModal projectId={taskProjectId} members={projectMembers[taskProjectId] ?? []} currentUserId={user?.id ?? ''} onClose={() => setTaskProjectId(null)} onCreate={createTask} />}</div>
+  return <div className="app-shell"><aside className={`app-sidebar ${mobileNavOpen ? 'open' : ''}`}><div className="sidebar-top"><Link className="brand" to="/app"><span className="brand-mark">TF</span><span>taskflow</span></Link><button className="icon-button mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation"><X size={19} /></button></div><div className="workspace-switcher"><div className="workspace-avatar">{currentUser.initials.slice(0, 1)}</div><div><strong>{currentUser.name || 'Your workspace'}'s workspace</strong><span>Personal + team</span></div><ChevronDown size={15} /></div><div className="sidebar-label">WORKSPACE</div><nav className="app-nav">{navItems.map(item => <Link key={item.path} className={`app-nav-link ${active === item.label ? 'active' : ''}`} to={item.path} onClick={() => setMobileNavOpen(false)}><item.icon size={18} strokeWidth={active === item.label ? 2.2 : 1.8} /><span>{item.label}</span>{item.label === 'My tasks' && <span className="nav-count">{tasks.filter(task => task.status !== 'completed' && task.status !== 'closed').length}</span>}</Link>)}</nav><div className="sidebar-label sidebar-label-spaced">YOUR PROJECTS <button className="sidebar-plus" onClick={() => setShowCreate(true)} aria-label="Create project"><Plus size={15} /></button></div><div className="project-mini-list">{projects.map(project => <Link key={project.id} to={`/app/projects/${project.id}`} className="project-mini"><span className={`project-dot ${project.color}`} />{project.name}<span className="mini-project-progress">{project.progress}%</span></Link>)}</div><div className="sidebar-bottom"><Link className="app-nav-link" to="/app/settings"><Settings size={18} /><span>Settings</span></Link><div className="user-card"><div className="avatar avatar-orange">{currentUser.initials}</div><div><strong>{currentUser.name}</strong><span>@{currentUser.username || 'profile'}</span></div><MoreHorizontal size={16} /></div></div></aside><div className="app-main"><header className="app-header"><button className="icon-button mobile-menu" onClick={() => setMobileNavOpen(true)} aria-label="Open navigation"><Menu size={21} /></button><div className="breadcrumbs"><span>Workspace</span><span>/</span><strong>{active}</strong></div><div className="header-actions"><div className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search tasks" /><kbd>⌘ K</kbd></div><button className="button button-quiet button-small sync-button" disabled={refreshing} onClick={() => void refreshWorkspace()} title={lastSyncedAt ? `Last synced ${lastSyncedAt.toLocaleTimeString()}` : 'Refresh workspace'} aria-label="Refresh workspace"><RefreshCw size={15} className={refreshing ? 'refreshing' : ''} />{refreshing ? 'Refreshing…' : 'Refresh'}</button><button className="icon-button notification-button" aria-label="Notifications"><Bell size={18} /><span /></button><button className="header-avatar">{currentUser.initials}</button></div></header><main className="app-content"><Routes><Route index element={<Dashboard displayName={currentUser.name} projects={projects} tasks={tasks} onCreate={() => setShowCreate(true)} onStatusChange={changeTaskStatus} activities={activities} />} /><Route path="tasks" element={<TasksPage tasks={filteredTasks} onStatusChange={changeTaskStatus} />} /><Route path="projects" element={<ProjectsPage projects={projects} onCreate={() => setShowCreate(true)} />} /><Route path="projects/:projectId" element={<ProjectDetails projects={projects} tasks={tasks} members={projectMembers} onStatusChange={changeTaskStatus} onCreateTask={setTaskProjectId} onInvite={inviteMember} currentUser={currentUser} />} /><Route path="activity" element={<ActivityPage activities={activities} />} /><Route path="settings" element={<SettingsPage onInvitationAccepted={handleInvitationAccepted} />} /><Route path="*" element={<Navigate to="/app" replace />} /></Routes></main></div>{showCreate && <CreateProjectModal onClose={() => setShowCreate(false)} onCreate={createProject} />}{taskProjectId && <TaskCreateModal projectId={taskProjectId} members={projectMembers[taskProjectId] ?? []} currentUserId={user?.id ?? ''} onClose={() => setTaskProjectId(null)} onCreate={createTask} />}</div>
 }
 
 function UsernameSetup({ user, onComplete }: { user: { id: string; user_metadata?: Record<string, unknown> } | null; onComplete: (profile: ProfileData) => void }) {
@@ -285,7 +302,7 @@ function ProjectDetails({ projects, tasks, members, onStatusChange, onCreateTask
 }
 function Member({ name, handle, initials, role, tone }: { name: string; handle: string; initials: string; role: string; tone: string }) { return <div className="member-row"><div className={`avatar avatar-${tone}`}>{initials}</div><div><strong>{name}</strong><span>{handle}</span></div><em>{role}</em></div> }
 function ActivityPage({ activities }: { activities: Activity[] }) { return <><PageHeader eyebrow="A useful trail" title="Activity" description="A chronological record of the work, handoffs, and decisions across your workspace." action={<button className="button button-quiet"><CalendarDays size={16} /> Last 30 days <ChevronDown size={15} /></button>} /><div className="content-card activity-page-card"><div className="activity-filter-row"><div className="filter-chip active">All activity</div><div className="filter-chip">My projects</div><div className="filter-chip">My tasks</div></div><div className="timeline-full">{activities.map(item => <div className="timeline-full-item" key={item.id}><div className={`activity-avatar ${item.color}`}>{item.actorInitials}</div><div className="timeline-full-copy"><p><strong>{item.actor}</strong> {item.action}</p><span>{item.detail}</span></div><time>{item.time}</time></div>)}{activities.length === 0 && <div className="empty-activity">No activity yet. Create a project or task to start the trail.</div>}</div></div></> }
-function SettingsPage() {
+function SettingsPage({ onInvitationAccepted }: { onInvitationAccepted: (projectId: string) => Promise<void> }) {
   const { signOut, isConfigured, user } = useAuth()
   const navigate = useNavigate()
   const [displayName, setDisplayName] = useState(String(user?.user_metadata?.full_name ?? ''))
@@ -319,34 +336,57 @@ function SettingsPage() {
     setMessage('Profile changes saved.')
   }
 
-  return <><PageHeader eyebrow="Your workspace" title="Settings" description="Keep your profile and workspace preferences up to date." /><PendingInvites /><div className="settings-layout"><div className="settings-nav"><button className="active"><Users size={17} /> Profile</button><button><Settings size={17} /> Workspace</button><button><Bell size={17} /> Notifications</button></div><div className="content-card settings-card"><div className="settings-section"><div className="profile-large"><div className="avatar avatar-orange">{username.slice(0, 2).toUpperCase() || 'YOU'}</div><div><strong>{displayName || 'Your profile'}</strong><span>Profile photo</span></div><button className="button button-quiet button-small">Change</button></div><label>Display name<input value={displayName} onChange={event => setDisplayName(event.target.value)} /></label><label>Username<div className="input-prefix"><span>@</span><input value={username} onChange={event => setUsername(event.target.value.toLowerCase())} /></div></label><label>Bio<textarea value={bio} onChange={event => setBio(event.target.value)} /></label>{message && <div className={`form-message ${messageTone === 'error' ? 'error-message' : 'success-message'}`}>{message}</div>}<div className="settings-actions"><button className="button button-primary" disabled={saving} onClick={saveProfile}>{saving ? 'Saving…' : 'Save changes'}</button><button className="button button-quiet" onClick={async () => { await signOut(); navigate('/') }}>{isConfigured ? 'Sign out' : 'Exit demo'}</button></div></div></div></div></>
+  return <><PageHeader eyebrow="Your workspace" title="Settings" description="Keep your profile and workspace preferences up to date." /><PendingInvites onAccepted={onInvitationAccepted} /><div className="settings-layout"><div className="settings-nav"><button className="active"><Users size={17} /> Profile</button><button><Settings size={17} /> Workspace</button><button><Bell size={17} /> Notifications</button></div><div className="content-card settings-card"><div className="settings-section"><div className="profile-large"><div className="avatar avatar-orange">{username.slice(0, 2).toUpperCase() || 'YOU'}</div><div><strong>{displayName || 'Your profile'}</strong><span>Profile photo</span></div><button className="button button-quiet button-small">Change</button></div><label>Display name<input value={displayName} onChange={event => setDisplayName(event.target.value)} /></label><label>Username<div className="input-prefix"><span>@</span><input value={username} onChange={event => setUsername(event.target.value.toLowerCase())} /></div></label><label>Bio<textarea value={bio} onChange={event => setBio(event.target.value)} /></label>{message && <div className={`form-message ${messageTone === 'error' ? 'error-message' : 'success-message'}`}>{message}</div>}<div className="settings-actions"><button className="button button-primary" disabled={saving} onClick={saveProfile}>{saving ? 'Saving…' : 'Save changes'}</button><button className="button button-quiet" onClick={async () => { await signOut(); navigate('/') }}>{isConfigured ? 'Sign out' : 'Exit demo'}</button></div></div></div></div></>
 }
 
-function PendingInvites() {
+function PendingInvites({ onAccepted }: { onAccepted: (projectId: string) => Promise<void> }) {
   const { user } = useAuth()
   const [invites, setInvites] = useState<Invitation[]>([])
+  const [respondingId, setRespondingId] = useState<string | null>(null)
+  const [error, setError] = useState('')
   useEffect(() => {
     if (!supabase || !user) return
-    supabase.from('project_invitations').select('id, project_id, project:projects!project_invitations_project_id_fkey(name), inviter:profiles!project_invitations_inviter_id_fkey(display_name, username)').eq('invitee_id', user.id).eq('state', 'pending').then(({ data }) => setInvites((data ?? []).map((item: any) => { const project = Array.isArray(item.project) ? item.project[0] : item.project; const inviter = Array.isArray(item.inviter) ? item.inviter[0] : item.inviter; return { id: item.id, projectId: item.project_id, projectName: project?.name || 'Project', inviterName: inviter?.display_name || inviter?.username || 'A teammate' } })))
+    supabase.from('project_invitations').select('id, project_id, project:projects!project_invitations_project_id_fkey(name), inviter:profiles!project_invitations_inviter_id_fkey(display_name, username)').eq('invitee_id', user.id).eq('state', 'pending').then(({ data, error: loadError }) => {
+      if (loadError) setError(loadError.message)
+      setInvites((data ?? []).map((item: any) => { const project = Array.isArray(item.project) ? item.project[0] : item.project; const inviter = Array.isArray(item.inviter) ? item.inviter[0] : item.inviter; return { id: item.id, projectId: item.project_id, projectName: project?.name || 'Project', inviterName: inviter?.display_name || inviter?.username || 'A teammate' } }))
+    })
   }, [user])
-  const respond = async (id: string, state: 'accepted' | 'rejected') => { if (!supabase) return; await supabase.from('project_invitations').update({ state }).eq('id', id); setInvites(current => current.filter(invite => invite.id !== id)); if (state === 'accepted') window.location.reload() }
-  if (!invites.length) return null
-  return <div className="content-card invite-inbox"><div className="eyebrow">Team invitations</div><h2>You’ve been invited to collaborate.</h2>{invites.map(invite => <div className="invite-inbox-row" key={invite.id}><div><strong>{invite.projectName}</strong><span>{invite.inviterName} invited you to join.</span></div><div className="invite-actions"><button className="button button-quiet button-small" onClick={() => void respond(invite.id, 'rejected')}>Decline</button><button className="button button-primary button-small" onClick={() => void respond(invite.id, 'accepted')}>Accept</button></div></div>)}</div>
+  const respond = async (invite: Invitation, state: 'accepted' | 'rejected') => {
+    if (!supabase) return
+    setError('')
+    setRespondingId(invite.id)
+    const { error: updateError } = await supabase.from('project_invitations').update({ state }).eq('id', invite.id).eq('invitee_id', user?.id ?? '')
+    if (updateError) {
+      setError(updateError.message)
+      setRespondingId(null)
+      return
+    }
+    setInvites(current => current.filter(item => item.id !== invite.id))
+    setRespondingId(null)
+    if (state === 'accepted') await onAccepted(invite.projectId)
+  }
+  if (!invites.length && !error) return null
+  return <div className="content-card invite-inbox"><div className="eyebrow">Team invitations</div>{error && <div className="form-message error-message">{error}</div>}{invites.length > 0 && <><h2>You’ve been invited to collaborate.</h2>{invites.map(invite => <div className="invite-inbox-row" key={invite.id}><div><strong>{invite.projectName}</strong><span>{invite.inviterName} invited you to join.</span></div><div className="invite-actions"><button className="button button-quiet button-small" disabled={respondingId === invite.id} onClick={() => void respond(invite, 'rejected')}>Decline</button><button className="button button-primary button-small" disabled={respondingId === invite.id} onClick={() => void respond(invite, 'accepted')}>{respondingId === invite.id ? 'Accepting…' : 'Accept'}</button></div></div>)}</>}</div>
 }
 
-function TaskCreateModal({ projectId, members, currentUserId, onClose, onCreate }: { projectId: string; members: ProjectMember[]; currentUserId: string; onClose: () => void; onCreate: (draft: TaskDraft) => void }) {
+function TaskCreateModal({ projectId, members, currentUserId, onClose, onCreate }: { projectId: string; members: ProjectMember[]; currentUserId: string; onClose: () => void; onCreate: (draft: TaskDraft) => Promise<{ error?: string }> }) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [priority, setPriority] = useState<'low' | 'medium' | 'high'>('medium')
   const [dueDate, setDueDate] = useState('')
   const [assigneeId, setAssigneeId] = useState(currentUserId)
   const [error, setError] = useState('')
-  const submit = () => {
+  const [saving, setSaving] = useState(false)
+  const submit = async () => {
+    setError('')
     const valid = taskSchema.safeParse({ title, description, priority, dueDate: dueDate || undefined })
     if (!valid.success) { setError(valid.error.issues[0]?.message ?? 'Check the task details.'); return }
-    onCreate({ projectId, title: valid.data.title, description: valid.data.description, priority: valid.data.priority, dueDate: valid.data.dueDate, assigneeId })
+    setSaving(true)
+    const result = await onCreate({ projectId, title: valid.data.title, description: valid.data.description, priority: valid.data.priority, dueDate: valid.data.dueDate, assigneeId })
+    setSaving(false)
+    if (result.error) setError(result.error)
   }
-  return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal task-modal" onMouseDown={event => event.stopPropagation()}><div className="modal-header"><div><div className="eyebrow">New task</div><h2>Make the next step clear.</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div><label>Task title<input autoFocus value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Draft the project brief" /></label><label>Description <span className="label-optional">optional</span><textarea value={description} onChange={event => setDescription(event.target.value)} placeholder="Add useful context for the person doing the work." /></label><div className="task-modal-grid"><label>Assign to<select value={assigneeId} onChange={event => setAssigneeId(event.target.value)}>{members.map(member => <option key={member.userId} value={member.userId}>{member.name} (@{member.username || 'member'})</option>)}</select></label><label>Priority<select value={priority} onChange={event => setPriority(event.target.value as 'low' | 'medium' | 'high')}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div><label>Due date <span className="label-optional">optional</span><input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><button className="button button-quiet" onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!title.trim() || !assigneeId} onClick={submit}>Create task <ArrowRight size={16} /></button></div></div></div>
+  return <div className="modal-backdrop" onMouseDown={onClose}><div className="modal task-modal" onMouseDown={event => event.stopPropagation()}><div className="modal-header"><div><div className="eyebrow">New task</div><h2>Make the next step clear.</h2></div><button className="icon-button" onClick={onClose} aria-label="Close"><X size={19} /></button></div><label>Task title<input autoFocus value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Draft the project brief" /></label><label>Description <span className="label-optional">optional</span><textarea value={description} onChange={event => setDescription(event.target.value)} placeholder="Add useful context for the person doing the work." /></label><div className="task-modal-grid"><label>Assign to<select value={assigneeId} onChange={event => setAssigneeId(event.target.value)}>{members.map(member => <option key={member.userId} value={member.userId}>{member.name} (@{member.username || 'member'})</option>)}</select></label><label>Priority<select value={priority} onChange={event => setPriority(event.target.value as 'low' | 'medium' | 'high')}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div><label>Due date <span className="label-optional">optional</span><input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>{error && <div className="form-message error-message">{error}</div>}<div className="modal-actions"><button className="button button-quiet" disabled={saving} onClick={onClose}>Cancel</button><button className="button button-primary" disabled={!title.trim() || !assigneeId || saving} onClick={() => void submit()}>{saving ? 'Creating…' : 'Create task'} <ArrowRight size={16} /></button></div></div></div>
 }
 
 function InviteModal({ projectId, onClose, onInvite }: { projectId: string; onClose: () => void; onInvite: (projectId: string, username: string) => Promise<{ error?: string }> }) {

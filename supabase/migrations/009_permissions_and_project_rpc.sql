@@ -109,9 +109,10 @@ on public.tasks for select to authenticated
 using (public.is_project_member(project_id));
 
 drop policy if exists tasks_insert_owner on public.tasks;
-create policy tasks_insert_owner
+drop policy if exists tasks_insert_members on public.tasks;
+create policy tasks_insert_members
 on public.tasks for insert to authenticated
-with check (creator_id = auth.uid() and public.is_project_owner(project_id));
+with check (creator_id = auth.uid() and public.is_project_member(project_id));
 
 drop policy if exists tasks_update_assignee_or_owner on public.tasks;
 create policy tasks_update_assignee_or_owner
