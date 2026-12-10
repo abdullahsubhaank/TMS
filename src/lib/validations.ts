@@ -18,4 +18,11 @@ export const projectSchema = z.object({
   deadline: z.string().optional(),
 })
 
+export const taskSchema = z.object({
+  title: z.string().trim().min(1, 'Give the task a title.').max(180),
+  description: z.string().trim().max(5000),
+  priority: z.enum(['low', 'medium', 'high']),
+  dueDate: z.string().optional(),
+})
+
 export const workSummarySchema = z.string().trim().min(12, 'Add a short summary of what changed.').max(2000)
