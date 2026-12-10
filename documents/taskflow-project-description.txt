@@ -1,0 +1,366 @@
+TASKFLOW — HACKATHON PROJECT DESCRIPTION
+=========================================
+
+1. PROJECT SUMMARY
+------------------
+
+TaskFlow is a web-based task management system for individuals and teams.
+
+The purpose of the platform is to give users one centralized place to create projects, invite collaborators, assign tasks, track progress, submit work, review results, and maintain a clear history of project activity.
+
+The product is inspired by the collaboration model of GitHub. Users have unique usernames, projects have members, and task progress is recorded with messages similar to commit messages.
+
+The application will be built using React, Vite, TypeScript, Supabase, and Vercel.
+
+
+2. PROBLEM STATEMENT
+--------------------
+
+Individuals and teams need a centralized platform for creating, assigning, and tracking tasks.
+
+Many small teams manage tasks through chat messages, spreadsheets, or disconnected tools. This makes it difficult to know who owns a task, what has been completed, what needs review, and what work happened previously.
+
+TaskFlow solves this problem by combining project management, authentication, task assignment, review workflows, and activity history in one application.
+
+
+3. TARGET USERS
+---------------
+
+TaskFlow is designed for:
+
+- Individual users managing personal work
+- Student project teams
+- Hackathon teams
+- Small software teams
+- Clubs and organizations
+- Freelancers working with collaborators
+
+
+4. TECHNOLOGY STACK
+--------------------
+
+Frontend:
+
+- React
+- Vite
+- TypeScript
+- React Router
+- Tailwind CSS
+- shadcn/ui or an accessible equivalent
+
+Backend services:
+
+- Supabase Authentication
+- Supabase PostgreSQL database
+- Supabase Row Level Security
+- Supabase Realtime
+- Supabase Storage if attachments are added later
+
+Deployment:
+
+- Vercel
+
+The application will not use a separate Express or Node backend for the first version. Supabase will provide authentication, database access, permissions, and optional realtime features.
+
+
+5. AUTHENTICATION
+-----------------
+
+Users can:
+
+- Register with email and password
+- Log in with email and password
+- Optionally use Google or GitHub login
+- Log out
+- Maintain a persistent login session
+- Create a unique username
+- Edit their profile information
+
+The username is public and works like a GitHub username. Usernames must be unique and should be stored in lowercase for reliable searching.
+
+
+6. PROJECT TYPES
+----------------
+
+When creating a project, the user selects one of two types.
+
+INDIVIDUAL PROJECT
+
+- Designed for personal work
+- Only the project owner can access it
+- Only the owner can create and complete tasks
+- No team invitations are allowed
+
+TEAM PROJECT
+
+- Designed for collaboration
+- The owner can invite registered users by username
+- Members can view the project and tasks assigned to them
+- The owner controls task assignment and review
+
+The project type should not be changed after the project has members or tasks, unless a future version deliberately supports migration.
+
+
+7. PROJECT ROLES
+----------------
+
+PROJECT OWNER:
+
+- Creates and edits the project
+- Invites and removes members
+- Creates tasks
+- Assigns and reassigns tasks
+- Reviews submitted tasks
+- Requests changes
+- Marks tasks completed or closed
+- Views all project activity
+
+PROJECT MEMBER:
+
+- Views projects they belong to
+- Views tasks in those projects
+- Updates tasks assigned to them
+- Adds progress messages
+- Submits completed work for review
+- Views the project activity timeline
+
+A member cannot approve their own work, remove members, modify project ownership, close tasks, or reassign tasks.
+
+
+8. TASK WORKFLOW
+----------------
+
+Tasks use the following statuses:
+
+TODO:
+The task has been created but work has not started.
+
+IN PROGRESS:
+The assigned person is working on the task.
+
+SUBMITTED:
+The assigned person believes the work is ready for review and submits a summary.
+
+NEEDS CHANGES:
+The owner reviewed the work and sent it back for changes.
+
+COMPLETED:
+The owner approved the submitted work.
+
+CLOSED:
+The task is completely finished and should normally be read-only.
+
+Normal workflow:
+
+TODO -> IN PROGRESS -> SUBMITTED -> COMPLETED -> CLOSED
+
+Revision workflow:
+
+SUBMITTED -> NEEDS CHANGES -> IN PROGRESS
+
+Reassignment returns the task to an active state and records the reassignment in the activity history.
+
+
+9. TASK INFORMATION
+-------------------
+
+Each task should contain:
+
+- Title
+- Description
+- Project
+- Creator
+- Assignee
+- Status
+- Priority
+- Due date
+- Labels
+- Created date
+- Updated date
+- Completion date
+
+When a user submits a task, they must provide a short work summary, for example:
+
+"Added login validation and connected the form to Supabase Auth."
+
+
+10. ACTIVITY HISTORY
+--------------------
+
+Each task has a timeline similar to GitHub activity.
+
+Example events:
+
+- Maya created this task
+- Maya assigned this task to Arjun
+- Arjun moved this task to In Progress
+- Arjun submitted the task for review
+- Arjun: Added the responsive dashboard layout
+- Maya requested changes
+- Arjun resubmitted the task
+- Maya marked the task as Completed
+- Maya closed the task
+
+The activity history is important because it explains who performed each action and why.
+
+
+11. DATABASE OBJECTS
+--------------------
+
+The main database tables are:
+
+profiles
+Stores user profile information and unique usernames.
+
+projects
+Stores project details, ownership, project type, status, and deadlines.
+
+project_members
+Connects users to team projects and stores their project role.
+
+project_invitations
+Stores pending, accepted, rejected, and cancelled invitations.
+
+tasks
+Stores project tasks, assignees, status, priority, and due dates.
+
+task_activity
+Stores the complete history of task actions and work summaries.
+
+badges
+Stores available achievements.
+
+user_badges
+Connects awarded badges to users.
+
+notifications
+Stores invitations, task assignments, review decisions, and other user notifications.
+
+
+12. SECURITY RULES
+------------------
+
+Supabase Row Level Security must be enabled for every application table.
+
+Users should only see projects where they are owners or members.
+
+Only project owners may change project settings or manage membership.
+
+Members should only modify tasks assigned to themselves.
+
+Only owners may approve, close, or reassign tasks.
+
+The frontend may hide buttons, but the database policies must enforce the permissions.
+
+The Supabase service-role key must never be placed in React code or exposed to users.
+
+
+13. MAIN APPLICATION SCREENS
+----------------------------
+
+- Landing page
+- Login page
+- Signup page
+- Username setup page
+- Dashboard
+- Create project form
+- Project details page
+- Kanban task board
+- Task detail view
+- Team member management
+- User search and invitation interface
+- Activity timeline
+- Notifications
+- Profile page
+- Badge display
+- Not-found and unauthorized pages
+
+
+14. HACKATHON MVP
+-----------------
+
+The minimum working version must include:
+
+- Authentication
+- Unique usernames
+- Dashboard
+- Individual projects
+- Team projects
+- Team invitations
+- Task creation
+- Task assignment
+- Task status changes
+- Work submission messages
+- Owner review
+- Reassignment
+- Activity history
+- Supabase RLS
+- Responsive interface
+- Public Vercel deployment
+
+Badges, advanced notifications, file attachments, comments, analytics, and additional roles can be implemented after the core MVP works.
+
+
+15. FOUR-PHASE DEVELOPMENT PLAN
+-------------------------------
+
+PHASE 1 — SUPABASE AND DATABASE SETUP
+
+- Create the Supabase project
+- Configure authentication providers
+- Create database tables
+- Run the SQL migrations
+- Create triggers, indexes, constraints, and RLS policies
+- Add seed/demo data
+- Test permissions with two separate users
+
+PHASE 2 — FOLDERS AND FILES
+
+- Create the React/Vite project
+- Install dependencies
+- Create the folder structure
+- Configure Supabase client
+- Configure React Router
+- Create authentication state management
+- Create shared components and TypeScript types
+
+PHASE 3 — APPLICATION AND TESTING
+
+- Implement authentication screens
+- Implement the dashboard
+- Implement project creation
+- Implement invitations and team management
+- Implement task creation and assignment
+- Implement the task board
+- Implement submission and review flows
+- Implement activity history and badges
+- Test normal and unauthorized workflows completely
+
+PHASE 4 — DEPLOYMENT
+
+- Push the project to GitHub
+- Import the project into Vercel
+- Add environment variables
+- Configure React Router rewrites if needed
+- Configure Supabase redirect URLs
+- Test the production URL with multiple accounts
+- Review RLS, authentication, and deployment logs
+
+
+16. SUCCESS CRITERIA
+--------------------
+
+The project is successful when:
+
+- A new user can register and choose a username.
+- A user can log in and see their dashboard.
+- A user can create an individual or team project.
+- A team-project owner can invite another registered user.
+- A member can accept the invitation and see the project.
+- The owner can create and assign tasks.
+- The member can update and submit an assigned task.
+- The owner can approve, reject for changes, close, or reassign the task.
+- Every important action appears in the activity history.
+- Unauthorized users cannot access private project data.
+- The application works on desktop and mobile.
+- The application is available through a public Vercel URL.
